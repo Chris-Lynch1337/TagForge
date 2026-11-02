@@ -76,14 +76,14 @@ database, because the same name legitimately appears on more than one controller
 | --- | --- | --- |
 | Requirements, scope and planning | 8 h | Complete |
 | Domain model and SQLite database | 12 h | Complete |
-| Flask API and service layer | 18 h | Reads, search and the create path |
+| Flask API and service layer | 18 h | Complete — reads, search, create, update, delete |
 | NiceGUI user interface | 20 h | Browser with live search; editor read-only |
 | Validation and CSV import/export | 16 h | Rule set done; import not started |
-| Testing, integration, defect correction | 14 h | Not started |
+| Testing, integration, defect correction | 14 h | Smoke harness only; no unit test framework |
 | Deployment, documentation, walkthrough | 12 h | Not started |
 
-Not yet built: update and delete endpoints, the editor write path, CSV
-import/export, and the two report views.
+Not yet built: the editor write path, CSV import/export, and the two report
+views. The REST surface is complete at eleven endpoints.
 
 ## Checks
 
@@ -91,10 +91,13 @@ import/export, and the two report views.
 python -m tools.smoke_create
 ```
 
-Builds a schema in a throwaway database, creates a tag through the service layer,
-reopens the file and reads it back, fires each of the eight rules, confirms
-nothing was written by the rejected records, and exercises free-text search
-against tag name, description and PLC address including wildcard escaping.
+Forty-eight checks in a throwaway database: builds the schema, creates a tag
+through the service layer, reopens the file and reads it back, fires each of the
+eight rules, confirms nothing was written by the rejected records, exercises
+free-text search against tag name, description and PLC address including wildcard
+escaping, and covers the update and delete paths — rename, re-saving an unrenamed
+record, a collision, a refused edit leaving the stored row untouched, and a
+deleted name becoming available again.
 
 ```bash
 python -m tools.demo_shared_rules

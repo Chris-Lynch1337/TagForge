@@ -29,12 +29,28 @@ def _get(path: str, **params):
         raise ApiError(f'GET {path} failed: {exc}') from exc
 
 
-def _post(path: str, payload: dict):
+def _body(r):
+    """A 204 carries no body, so decoding one would raise. Return None instead."""
+    if r.status_code == 204 or not r.content:
+        return None
+    return r.json()
+
+
+def _write(method: str, path: str, payload: dict | None = None):
+    """POST, PUT and DELETE share one shape: a status code and an optional body.
+
+    The status is returned rather than raised on, because 404 and 422 are answers
+    the screens act on, not transport failures. Only an unreachable API raises.
+    """
     try:
-        r = httpx.post(f'{API_BASE}{path}', json=payload, timeout=TIMEOUT)
-        return r.status_code, r.json()
+        r = httpx.request(method, f'{API_BASE}{path}', json=payload, timeout=TIMEOUT)
+        return r.status_code, _body(r)
     except httpx.HTTPError as exc:
-        raise ApiError(f'POST {path} failed: {exc}') from exc
+        raise ApiError(f'{method} {path} failed: {exc}') from exc
+
+
+def _post(path: str, payload: dict):
+    return _write('POST', path, payload)
 
 
 # --------------------------------------------------------------- reads
@@ -77,5 +93,15 @@ def check(record: dict) -> dict:
 
 
 def create_tag(record: dict) -> tuple[int, dict]:
-    """The write path. 201 with the stored tag, or 422 with the failures."""
+    """201 with the stored tag, or 422 with the failures."""
     return _post('/tags', record)
+
+
+def update_tag(tag_id: int, record: dict) -> tuple[int, dict | None]:
+    """200 with the stored tag, 422 with the failures, or 404 if the id is gone."""
+    return _write('PUT', f'/tags/{tag_id}', record)
+
+
+def delete_tag(tag_id: int) -> tuple[int, dict | None]:
+    """204 and no body on success, or 404 if the id is already gone."""
+    return _write('DELETE', f'/tags/{tag_id}')

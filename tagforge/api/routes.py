@@ -1,10 +1,11 @@
 """REST endpoints.
 
-Week 6 scope: reads with free-text search, plus POST /api/tags as the write path.
-Update and delete are not written yet; they are the next work package.
+Week 8 scope: reads with free-text search, and the full write path — POST, PUT and
+DELETE on /api/tags. Eleven endpoints, which is the surface M3 freezes.
 
-This surface is what M3 freezes, so search was added before the freeze rather
-than after it.
+Status codes are the same on every write: 404 for an id that does not exist, 422
+when the shared rule set refuses the record, 409 when the database catches
+something the rules did not.
 
 A route's whole job is HTTP: parse the request, call a service, shape the response.
 No SQL and no business rules live here.
@@ -119,3 +120,35 @@ def post_tag():
         # The database caught something validation did not. That is a bug in the
         # rule set rather than user error, so it is reported separately.
         return jsonify({'error': 'constraint_failed', 'detail': str(exc)}), 409
+
+
+@bp.put('/tags/<int:tag_id>')
+def put_tag(tag_id):
+    """Overwrite one tag. The whole record is sent, not a patch.
+
+    PUT rather than PATCH because the editor submits every field it shows, so a
+    field left out of the body is a field the user cleared.
+    """
+    record = request.get_json(silent=True) or {}
+    record.pop('tag_id', None)          # the id comes from the path, not the body
+    try:
+        stored = services.update_tag(db(), tag_id, record)
+    except services.ValidationError as exc:
+        return jsonify(exc.as_dict()), 422
+    except sqlite3.IntegrityError as exc:
+        return jsonify({'error': 'constraint_failed', 'detail': str(exc)}), 409
+    if stored is None:
+        return jsonify({'error': 'not_found', 'tag_id': tag_id}), 404
+    return jsonify(stored)
+
+
+@bp.delete('/tags/<int:tag_id>')
+def delete_tag(tag_id):
+    """Remove one tag. 204 with no body on success, so the caller reads the status.
+
+    Deleting an id that is already gone is a 404 rather than a silent 204: the
+    browser uses it to tell a stale row from a successful delete.
+    """
+    if not services.delete_tag(db(), tag_id):
+        return jsonify({'error': 'not_found', 'tag_id': tag_id}), 404
+    return '', 204

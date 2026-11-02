@@ -67,6 +67,20 @@ def check_tag_trace(conn, record: Mapping[str, Any], exclude_tag_id=None) -> dic
     }
 
 
+def _storable(conn, record: Mapping[str, Any]) -> dict:
+    """Turn a validated record into the column values the repository expects.
+
+    Create and update share this so the two paths cannot drift apart: the same
+    type lookup, the same empty-string-to-NULL rule, the same alarm flag.
+    """
+    row = dict(record)
+    row['data_type_id'] = repo.data_type_id(conn, record['data_type'])
+    row['alarm_enabled'] = 1 if record.get('alarm_enabled') else 0
+    for key in ('area_id', 'controller_id'):
+        row[key] = None if row.get(key) in ('', None) else int(row[key])
+    return row
+
+
 def create_tag(conn, record: Mapping[str, Any]) -> dict:
     """Validate, then write. Returns the stored tag as the browser would show it.
 
@@ -77,17 +91,37 @@ def create_tag(conn, record: Mapping[str, Any]) -> dict:
     if blocking(failures):
         raise ValidationError(blocking(failures))
 
-    row = dict(record)
-    row['data_type_id'] = repo.data_type_id(conn, record['data_type'])
-    row['alarm_enabled'] = 1 if record.get('alarm_enabled') else 0
-    for key in ('area_id', 'controller_id'):
-        if row.get(key) in ('', None):
-            row[key] = None
-        else:
-            row[key] = int(row[key])
-
-    tag_id = repo.create_tag(conn, row)
+    tag_id = repo.create_tag(conn, _storable(conn, record))
     return repo.get_tag(conn, tag_id)
+
+
+def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> dict | None:
+    """Validate against the stored record, then overwrite it.
+
+    exclude_tag_id is what makes an edit that does not rename the tag legal: without
+    it the DUPLICATE rule would match the record against its own stored name and
+    every save would fail. Returns None if the id does not exist, so the caller can
+    tell "no such tag" from "rejected by the rules".
+    """
+    if repo.get_tag(conn, tag_id) is None:
+        return None
+
+    failures = check_tag(conn, record, exclude_tag_id=tag_id)
+    if blocking(failures):
+        raise ValidationError(blocking(failures))
+
+    if not repo.update_tag(conn, tag_id, _storable(conn, record)):
+        return None
+    return repo.get_tag(conn, tag_id)
+
+
+def delete_tag(conn, tag_id: int) -> bool:
+    """Remove one tag. Returns False if the id does not exist.
+
+    No validation runs on the way out: the rules describe what a stored record must
+    look like, and a record that is going away has nothing left to satisfy.
+    """
+    return repo.delete_tag(conn, tag_id)
 
 
 def browse(conn, **filters) -> dict:

@@ -4,8 +4,8 @@ Everything above this layer — services, the API, the UI — works with plain d
 and never builds SQL. That keeps the persistence choice replaceable and makes this
 the single place to test transactions, parameter binding and constraint handling.
 
-Week 6 scope: reads, free-text search, and the create path. Update and delete
-are still to be written.
+Week 8 scope: reads, free-text search, and the full write path. Create, update
+and delete all go through here; nothing above this layer builds SQL.
 """
 from __future__ import annotations
 
@@ -183,6 +183,11 @@ INSERT_COLUMNS = ('controller_id', 'data_type_id', 'area_id', 'tag_name',
                   'alarm_enabled', 'alarm_lo', 'alarm_hi', 'alarm_priority', 'notes')
 
 
+# updated_utc has a DEFAULT but no trigger behind it, so an UPDATE has to set it
+# explicitly or the column would keep the value it was created with.
+TOUCH_UTC = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+
+
 def create_tag(conn, record: Mapping[str, Any]) -> int:
     """Insert one tag and return its id. Commits, or rolls back and re-raises.
 
@@ -196,6 +201,35 @@ def create_tag(conn, record: Mapping[str, Any]) -> int:
             f'INSERT INTO Tag ({", ".join(INSERT_COLUMNS)}) VALUES ({placeholders})',
             values)
     return cur.lastrowid
+
+
+def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> bool:
+    """Overwrite one tag's editable columns. Returns False if the id does not exist.
+
+    Every column in INSERT_COLUMNS is written, so a field the caller leaves out is
+    cleared rather than kept. That matches how the editor submits: it sends the
+    whole form, and a blank box means the value was removed.
+    """
+    assignments = ', '.join(f'{c} = ?' for c in INSERT_COLUMNS)
+    values = [record.get(c) for c in INSERT_COLUMNS] + [tag_id]
+    with conn:
+        cur = conn.execute(
+            f'UPDATE Tag SET {assignments}, updated_utc = {TOUCH_UTC} '
+            f'WHERE tag_id = ?', values)
+    return cur.rowcount > 0
+
+
+def delete_tag(conn, tag_id: int) -> bool:
+    """Remove one tag. Returns False if the id does not exist.
+
+    A tag is a leaf: nothing in the schema references tag_id, so there is nothing
+    to cascade and no orphan to leave behind. A soft-delete flag was considered and
+    rejected, because every read in the application would then have to filter on it
+    and a forgotten filter would silently resurrect deleted rows.
+    """
+    with conn:
+        cur = conn.execute('DELETE FROM Tag WHERE tag_id = ?', (tag_id,))
+    return cur.rowcount > 0
 
 
 # --------------------------------------------------------------- project setup

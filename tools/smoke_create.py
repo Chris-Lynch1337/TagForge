@@ -1,5 +1,7 @@
 """Smoke check for the write path, the rule set and free-text search.
 
+Covers create, update and delete through the service layer.
+
 A tag goes in through the service layer, is committed, and can be read back;
 every validation rule is made to fire; and search is exercised against name,
 description and PLC address, including the LIKE wildcard escaping. Runs against
@@ -9,6 +11,7 @@ a scratch database and touches nothing in tagforge.db.
 """
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -133,6 +136,81 @@ def main() -> int:
     check('browse() passes search through to the repository',
           browsed['matching'] == 2 and len(browsed['rows']) == 2,
           f"matching={browsed['matching']}")
+
+    # ---- the update path -----------------------------------------------
+    target = stored['tag_id']
+    edited = {**good, 'eng_units': 'DEGF', 'notes': 'edited by the smoke check'}
+    # updated_utc is stored to the second, so an edit in the same second as the
+    # insert would look unchanged. Wait past the tick so the check below is real.
+    time.sleep(1.1)
+    back = services.update_tag(conn, target, edited)
+    check('update through the service layer',
+          back is not None and back['eng_units'] == 'DEGF',
+          back['eng_units'] if back else 'no record returned')
+    check('update persists the edited field',
+          repo.get_tag(conn, target)['notes'] == 'edited by the smoke check')
+    check('update does not change the tag id', back['tag_id'] == target)
+    check('update refreshes updated_utc',
+          back['updated_utc'] > back['created_utc'],
+          f"{back['created_utc']} -> {back['updated_utc']}")
+
+    # An edit that keeps the record's own name must not trip DUPLICATE. This is
+    # what exclude_tag_id is for, and without it every save would fail.
+    again = services.update_tag(conn, target, {**edited, 'notes': 'saved twice'})
+    check('re-saving an unrenamed record is legal', again is not None,
+          'DUPLICATE fired on the record itself' if again is None else '')
+
+    renamed = services.update_tag(conn, target, {**edited, 'tag_name': 'HTR_ZONE1_PVX'})
+    check('rename through the update path',
+          renamed is not None and renamed['tag_name'] == 'HTR_ZONE1_PVX')
+    check('the renamed tag is findable by its new name',
+          [r['tag_name'] for r in repo.list_tags(conn, search='PVX')] == ['HTR_ZONE1_PVX'])
+
+    # Renaming onto a name another tag on the same controller already holds
+    # must still be refused.
+    try:
+        services.update_tag(conn, target, {**edited, 'tag_name': 'CW_SUPPLY_TMP'})
+        check('renaming onto a sibling name is refused', False, 'it was allowed')
+    except services.ValidationError as exc:
+        check('renaming onto a sibling name is refused',
+              any(f.rule == 'DUPLICATE' for f in exc.failures),
+              ','.join(sorted(f.rule for f in exc.failures)))
+
+    # A broken edit must be refused and must not reach the database.
+    before = repo.get_tag(conn, target)['tag_name']
+    try:
+        services.update_tag(conn, target, {**edited, 'tag_name': 'Bad Name'})
+        check('an invalid edit is refused', False, 'it was allowed')
+    except services.ValidationError:
+        check('an invalid edit is refused', True)
+    check('a refused edit leaves the stored record untouched',
+          repo.get_tag(conn, target)['tag_name'] == before, before)
+
+    check('updating an unknown id returns None',
+          services.update_tag(conn, 9999, edited) is None)
+
+    # ---- the delete path -----------------------------------------------
+    count_before = repo.status(conn)['counts']['Tag']
+    check('delete through the service layer', services.delete_tag(conn, target) is True)
+    check('the deleted tag is gone', repo.get_tag(conn, target) is None)
+    check('exactly one row went away',
+          repo.status(conn)['counts']['Tag'] == count_before - 1,
+          f"{count_before} -> {repo.status(conn)['counts']['Tag']}")
+    check('deleting the same id twice reports no match',
+          services.delete_tag(conn, target) is False)
+    check('deleting an unknown id reports no match',
+          services.delete_tag(conn, 9999) is False)
+
+    # The name it held is free again, which is the scoped-uniqueness contract.
+    reused = services.create_tag(conn, {**good, 'tag_name': 'HTR_ZONE1_PVX'})
+    check('a deleted tag name can be reused', reused['tag_id'] != target,
+          f"new tag_id={reused['tag_id']}")
+
+    conn.close()
+    conn = repo.open_database(tmp)        # the writes survive a close/reopen
+    check('update and delete survive a restart',
+          repo.get_tag(conn, target) is None
+          and repo.get_tag(conn, reused['tag_id'])['tag_name'] == 'HTR_ZONE1_PVX')
 
     conn.close()
     print(f'\n{"all checks passed" if not failed else str(failed) + " check(s) failed"}'
