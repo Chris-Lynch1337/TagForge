@@ -1,10 +1,11 @@
 """Tag Editor — design doc Figure 3.
 
-Read-only for now. The form loads a record from the API and re-runs the shared
-rule set on every change, so the field validation table and the rule trace are
-live; Save stays disabled because the editor is not wired to the write path yet.
-The API create endpoint does work — see tools/smoke_create.py — so the gap is
-here in the UI, not in the back end.
+The form loads a record from the API, re-runs the shared rule set on every change,
+and writes through the same API: POST for a new tag, PUT for one that already has
+an id. Save is never disabled on the strength of the UI's own opinion. The record
+goes to the API and the API refuses it, because the rule set is meant to have one
+enforcement point and a screen that pre-judges would quietly become a second one.
+A refusal comes back as 422 and fills the field validation table.
 
 Side:  Configure Tag Register (the record)
 Main:  3 tiles, Field validation, Validation trace
@@ -35,9 +36,12 @@ def editor_page(tag_id: int | None = None) -> None:
     with frame('/editor'):
         side, main = workspace()
         fields: dict = {}
+        # tag_id is a page argument, so a successful create has to record the new id
+        # somewhere the handlers can reach. Saving twice must not insert twice.
+        state = {'tag_id': tag_id}
 
         with side:
-            panel = Panel('Configure Tag Register', badge='READ-ONLY')
+            panel = Panel('Configure Tag Register', badge='NEW TAG')
             with panel.body:
                 field_label('Tag name')
                 fields['tag_name'] = ui.input(placeholder='TAG_NAME') \
@@ -79,7 +83,9 @@ def editor_page(tag_id: int | None = None) -> None:
                         fields['alarm_priority'] = ui.input(placeholder='High') \
                             .props('outlined dense dark').classes('w-full')
 
-                for left, right in (('eu_min', 'eu_max'), ('alarm_lo', 'alarm_hi')):
+                for left, right in (('raw_min', 'raw_max'),
+                                   ('eu_min', 'eu_max'),
+                                   ('alarm_lo', 'alarm_hi')):
                     with ui.row().classes('w-full no-wrap gap-3'):
                         for name in (left, right):
                             with ui.column().classes('flex-1 gap-1'):
@@ -90,12 +96,9 @@ def editor_page(tag_id: int | None = None) -> None:
                 fields['alarm_enabled'] = ui.switch('Alarm enabled').props('dark')
 
                 with ui.row().classes('gap-2 w-full'):
-                    save = ui.button('Save tag').props('no-caps')
-                    save.disable()
-                    save.tooltip('Not wired to the write path yet — next work package')
+                    save = ui.button('Save tag', on_click=lambda: save_tag()).props('no-caps')
                     ui.button('Re-check', on_click=lambda: revalidate()).props('outline no-caps')
-                ui.label('Read-only this week. The API write path is open and '
-                         'covered by tools/smoke_create.py.').classes('tf-caption')
+                saved_note = ui.label('Not saved yet.').classes('tf-caption')
 
         with main:
             with tile_row():
@@ -121,9 +124,48 @@ def editor_page(tag_id: int | None = None) -> None:
         def record() -> dict:
             out = {name: el.value for name, el in fields.items()}
             out['alarm_enabled'] = bool(out.get('alarm_enabled'))
-            if tag_id:
-                out['tag_id'] = tag_id
+            if state['tag_id']:
+                out['tag_id'] = state['tag_id']
             return out
+
+        def save_tag() -> None:
+            """POST a new record, PUT an existing one, and report what came back.
+
+            Every outcome the API can return is handled here rather than assumed:
+            201 and 200 are a write, 422 is the rule set refusing one, and 404 means
+            the record was deleted by someone else while this form was open.
+            """
+            try:
+                if state['tag_id']:
+                    status, body = api.update_tag(int(state['tag_id']), record())
+                else:
+                    status, body = api.create_tag(record())
+            except api.ApiError as exc:
+                ui.notify(str(exc), type='negative')
+                return
+
+            if status in (200, 201):
+                state['tag_id'] = body['tag_id']
+                panel.set_badge(f"TAG {body['tag_id']}")
+                saved_note.set_text(
+                    f"Saved as tag {body['tag_id']} at {body['updated_utc']}.")
+                ui.notify(f"Saved {body['tag_name']}", type='positive')
+                revalidate()
+            elif status == 422:
+                rows = body.get('failures', [])
+                failures_table.rows = rows
+                failures_table.update()
+                blocking_tile.set(len(rows), 'Blocked the save', state='fail')
+                saved_note.set_text('Not saved — the rule set refused the record.')
+                ui.notify(f"{len(rows)} rule{'' if len(rows) == 1 else 's'} "
+                          f"blocked the save", type='negative')
+            elif status == 404:
+                saved_note.set_text('Not saved — this tag no longer exists.')
+                ui.notify('That tag has been deleted. Save it as a new record '
+                          'by clearing the id in the address bar.', type='negative')
+            else:
+                saved_note.set_text(f'Not saved — the API answered {status}.')
+                ui.notify(f'Save failed ({status})', type='negative')
 
         def revalidate() -> None:
             """Ask the API to run the rules. Same module the import will call."""
@@ -145,7 +187,7 @@ def editor_page(tag_id: int | None = None) -> None:
                            state='ok' if result['valid'] else 'fail')
             rules_tile.set(len(result['trace']), 'Shared validation module')
             blocking_tile.set(blockers or 0,
-                              'Nothing written yet',
+                              'Would block a save' if blockers else 'Nothing blocking',
                               state='fail' if blockers else None)
 
         def load_lookups() -> None:
@@ -171,7 +213,7 @@ def editor_page(tag_id: int | None = None) -> None:
             except api.ApiError as exc:
                 ui.notify(str(exc), type='negative')
                 return
-            panel.set_badge(f"TAG {tag_id} · READ-ONLY")
+            panel.set_badge(f"TAG {tag_id}")
             for name, el in fields.items():
                 if name in row:
                     el.value = row[name]

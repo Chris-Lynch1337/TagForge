@@ -77,13 +77,14 @@ database, because the same name legitimately appears on more than one controller
 | Requirements, scope and planning | 8 h | Complete |
 | Domain model and SQLite database | 12 h | Complete |
 | Flask API and service layer | 18 h | Complete — reads, search, create, update, delete |
-| NiceGUI user interface | 20 h | Browser with live search; editor read-only |
+| NiceGUI user interface | 20 h | Browser and editor both read and write |
 | Validation and CSV import/export | 16 h | Rule set done; import not started |
 | Testing, integration, defect correction | 14 h | Smoke harness only; no unit test framework |
 | Deployment, documentation, walkthrough | 12 h | Not started |
 
-Not yet built: the editor write path, CSV import/export, and the two report
-views. The REST surface is complete at eleven endpoints.
+Not yet built: CSV import/export, the two report views, and the project
+maintenance screen. The REST surface is complete at eleven endpoints and frozen
+— see [docs/api.md](docs/api.md).
 
 ## Checks
 
@@ -98,6 +99,14 @@ free-text search against tag name, description and PLC address including wildcar
 escaping, and covers the update and delete paths — rename, re-saving an unrenamed
 record, a collision, a refused edit leaving the stored row untouched, and a
 deleted name becoming available again.
+
+```bash
+python -m tools.ui_client_check
+```
+
+Starts the real API on its real port and drives it through
+`tagforge/ui/api_client.py`, the module the screens call: create, update, a
+refused edit, a missing id, and delete. Ten checks.
 
 ```bash
 python -m tools.demo_shared_rules

@@ -5,7 +5,11 @@ Main:  3 status tiles, Tag Register table
 
 Every number on this page comes from the API, free-text search included: the box
 sends a search parameter to GET /api/tags and the table and all three tiles
-repaint from the one response. That closes the last M2 acceptance criterion.
+repaint from the one response.
+
+Delete goes through a confirmation dialog rather than a browser confirm(), so the
+wording is the application's own and the destructive button is the one that has to
+be chosen deliberately.
 """
 from nicegui import ui
 
@@ -125,12 +129,49 @@ def browser_page() -> None:
                     ui.space()
                     ui.button('New tag', on_click=lambda: ui.navigate.to('/editor')).props('no-caps')
                     ui.button('Edit', on_click=lambda: open_selected()).props('outline no-caps')
-                    ui.button('Delete').props('outline no-caps') \
-                        .tooltip('Not written yet — the delete endpoint is the next work package')
+                    ui.button('Delete', on_click=lambda: confirm_delete()) \
+                        .props('outline no-caps')
                     ui.button('Export CSV').props('outline no-caps') \
                         .tooltip('Not written yet — CSV export')
 
         # ---------------- behaviour ----------------
+        async def confirm_delete() -> None:
+            """Ask before deleting. A delete is permanent and there is no undo."""
+            if not table.selected:
+                ui.notify('Select a row first', type='warning')
+                return
+            row = table.selected[0]
+
+            with ui.dialog() as dialog, ui.card().props('dark').classes('w-96 gap-2'):
+                ui.label(f"Delete {row['tag_name']}?").classes('text-lg font-semibold')
+                ui.label('The tag is removed from the database. Nothing references '
+                         'it, so nothing else changes, and there is no undo.') \
+                    .classes('tf-caption')
+                with ui.row().classes('w-full justify-end gap-2'):
+                    ui.button('Cancel', on_click=lambda: dialog.submit(False)) \
+                        .props('flat no-caps')
+                    ui.button('Delete', on_click=lambda: dialog.submit(True)) \
+                        .props('no-caps color=negative')
+
+            if await dialog:
+                delete_tag(row['tag_id'], row['tag_name'])
+
+        def delete_tag(tag_id, name) -> None:
+            try:
+                status, _ = api.delete_tag(int(tag_id))
+            except api.ApiError as exc:
+                ui.notify(str(exc), type='negative')
+                return
+            if status == 204:
+                ui.notify(f'Deleted {name}', type='positive')
+            elif status == 404:
+                # Someone else removed it, or this row was stale. Either way the
+                # table is out of date, so the refresh below is the fix.
+                ui.notify(f'{name} was already gone.', type='warning')
+            else:
+                ui.notify(f'Delete failed ({status})', type='negative')
+            refresh()
+
         def open_selected() -> None:
             if table.selected:
                 ui.navigate.to(f"/editor?tag_id={table.selected[0]['tag_id']}")
