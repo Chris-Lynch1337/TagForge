@@ -3,11 +3,12 @@
 A local-first database utility for creating, validating, organizing and retrieving
 industrial automation tag information.
 
-On a typical controls project the tag list is spread across the PLC program, the
-HMI or SCADA application, a commissioning spreadsheet and a set of field notes.
-Each copy is edited by a different person at a different time and none of them is
-authoritative. TagForge gives that list one home, validates it on the way in, and
-exports it back out in a documented format.
+I build control systems for a living, and on every project the tag list ends up
+spread across the PLC program, the HMI or SCADA application, a commissioning
+spreadsheet and a pile of field notes. Each copy gets edited by a different person
+at a different time and none of them is authoritative. I wrote TagForge to give
+that list one home, validate it on the way in, and export it back out in a
+documented format.
 
 Course project for **SDEV-435 Applied Software Practice I**, Champlain College.
 All sample data in this repository is fictional.
@@ -30,7 +31,7 @@ The database is created on first run. Both services bind to `127.0.0.1` only.
 
 ## Architecture
 
-Three layers, with one rule about who may talk to whom:
+Three layers, with one rule I hold myself to about who may talk to whom:
 
 ```
 NiceGUI pages ──HTTP──▶ Flask routes ──▶ services ──▶ repository ──▶ SQLite
@@ -38,15 +39,20 @@ NiceGUI pages ──HTTP──▶ Flask routes ──▶ services ──▶ repo
 ```
 
 The UI never touches SQLite. Only `db/repository.py` builds SQL — the service
-layer asks it for lookups rather than running queries of its own. Business rules
-live in `services.py`, so the CSV import can call the same functions the API calls.
+layer asks it for lookups rather than running queries of its own. I let that rule
+slip early on, with three raw queries sitting in `services.py` while this file
+claimed otherwise, and moved them into the repository once I noticed. Business
+rules live in `services.py`, so the CSV import can call the same functions the API
+calls.
 
 ### Validation
 
-`tagforge/validation.py` is the single rule set. The NiceGUI editor, the REST API,
-the CSV import and the stored-record audit all call `validate_tag()`, and the rule
-code is the message key — so the wording a user sees is identical no matter which
-caller fired it.
+`tagforge/validation.py` is the single rule set, and it is the piece of this
+project I care most about. The NiceGUI editor, the REST API, the CSV import and
+the stored-record audit all call `validate_tag()`, and the rule code is the
+message key — so the wording a user sees is identical no matter which caller
+fired it. Writing the rules once is the only way I can promise that a row
+rejected on import explains itself exactly the way the editor would have.
 
 | Rule | Checks | Database backstop |
 | --- | --- | --- |
@@ -59,16 +65,19 @@ caller fired it.
 | `ALARM_RANGE` | alarm limits inside the engineering span | — |
 | `LENGTH` | text fields within their stored width | — |
 
-The two rules with no database backstop rest entirely on application code. That is
-deliberate and is reported in the TF-R02 validation report.
+Two rules have no database backstop and rest entirely on application code. I left
+them that way deliberately rather than pretending the schema covers everything,
+and the TF-R02 validation report says so on screen.
 
 ### Data model
 
 Seven tables in three groups: `Project`, `Controller` and `Tag` as the core
 records; `DataType` and `EquipmentArea` as lookups; `ImportBatch` and
-`ImportError` as the audit trail behind the import report. Uniqueness is scoped
-rather than global — a tag name is unique within its controller, not across the
-database, because the same name legitimately appears on more than one controller.
+`ImportError` as the audit trail behind the import report. I scoped uniqueness
+rather than making it global — a tag name is unique within its controller, not
+across the database — because on a real site the same name legitimately appears
+on more than one controller, and a database that forbids that is wrong about the
+plant rather than strict.
 
 ## Project status
 
@@ -82,10 +91,10 @@ database, because the same name legitimately appears on more than one controller
 | Testing, integration, defect correction | 14 h | Smoke harness only; no unit test framework |
 | Deployment, documentation, walkthrough | 12 h | Not started |
 
-Not yet built: CSV import/export, the two report views, and the project
-maintenance screen. The REST surface is complete at eleven endpoints and frozen
-— see [docs/api.md](docs/api.md). Everything outstanding, with an acceptance
-test for each item, is in [docs/punch-list.md](docs/punch-list.md).
+Still to build: CSV import/export, the two report views, and the project
+maintenance screen. The REST surface is complete at eleven endpoints and I have
+frozen it — see [docs/api.md](docs/api.md). Everything I have left, with the test
+I will accept each item on, is in [docs/punch-list.md](docs/punch-list.md).
 
 ## Checks
 
@@ -115,4 +124,5 @@ python -m tools.demo_shared_rules
 
 Sends one deliberately broken record through the service layer and through the
 REST API and asserts both callers get byte-identical messages from the shared
-rule set.
+rule set. This is the one I would show first if someone asked what the project is
+actually about.
