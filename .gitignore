@@ -24,3 +24,11 @@ tagforge.db
 .idea/
 Thumbs.db
 desktop.ini
+
+# --- Course deliverables ---
+# Status reports, timesheets and the screencast live beside the code for
+# convenience. They were tracked once and deleted from the remote on purpose;
+# this keeps them out for good.
+week assigments/
+Claude outputs/
+test/
