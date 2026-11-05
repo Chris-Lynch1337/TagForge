@@ -84,7 +84,8 @@ database, because the same name legitimately appears on more than one controller
 
 Not yet built: CSV import/export, the two report views, and the project
 maintenance screen. The REST surface is complete at eleven endpoints and frozen
-— see [docs/api.md](docs/api.md).
+— see [docs/api.md](docs/api.md). Everything outstanding, with an acceptance
+test for each item, is in [docs/punch-list.md](docs/punch-list.md).
 
 ## Checks
 

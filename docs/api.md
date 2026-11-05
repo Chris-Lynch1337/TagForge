@@ -3,10 +3,16 @@
 **Frozen 5 November 2026 (M3). Schema version 1.**
 
 Eleven endpoints under `http://127.0.0.1:8002/api`, bound to the loopback
-interface only. From this point the shape below does not change: new behaviour is
-added behind the existing paths, or it waits for a version 2 that this project
-will not reach. The NiceGUI front end reaches the database only through these
+interface only. The NiceGUI front end reaches the database only through these
 endpoints, and `tagforge/ui/api_client.py` is the only module that calls them.
+
+**What the freeze means.** The eleven endpoints below are settled: no path,
+parameter, status code or response field changes shape from here, and nothing in
+them is removed. The freeze is not a ban on new endpoints — it is a promise that
+existing callers keep working. The CSV import needs two endpoints that do not
+exist yet; they are named at the end of this document so the addition is planned
+rather than discovered, and they are additive. Anything that would change one of
+the eleven waits for a version 2 that this project will not reach.
 
 ## Reads
 
@@ -82,6 +88,20 @@ of rows at most and the browser filters server-side. No endpoints for creating
 projects, controllers or areas — those exist in the repository layer and are used
 by `tools/seed_demo.py`, but the maintenance screen that would need them is not
 built.
+
+## Planned additions
+
+Not built, and not part of the frozen surface. Named here so the CSV import work
+in weeks 9 and 10 adds rather than alters:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/imports` | Submit parsed CSV rows. Validates each through the shared rule set, writes the rows that pass and an `ImportError` per row that does not, and returns the `ImportBatch` summary |
+| GET | `/imports/<id>` | One batch with its error rows — the data behind TF-R02 |
+
+The import does not get its own rule set. It calls the same `validate_tag()` the
+editor and `POST /tags` call, which is the whole point of the shared module: a
+row rejected on import carries exactly the message the editor would have shown.
 
 ## Checks
 
