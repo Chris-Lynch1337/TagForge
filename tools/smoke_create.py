@@ -1,11 +1,14 @@
-"""Smoke check for the write path, the rule set and free-text search.
+"""My smoke check for the write path, the rule set and free-text search.
 
-Covers create, update and delete through the service layer.
+Create, update and delete through the service layer. A tag goes in, commits and
+reads back; every validation rule is made to fire; search runs against name,
+description and PLC address including the LIKE wildcard escaping.
 
-A tag goes in through the service layer, is committed, and can be read back;
-every validation rule is made to fire; and search is exercised against name,
-description and PLC address, including the LIKE wildcard escaping. Runs against
-a scratch database and touches nothing in tagforge.db.
+This is not a unit test suite and I am not pretending otherwise — that is still
+on my punch-out list. What it is, is the thing I run before I claim something
+works, after a status report of mine turned out to contain two claims the code
+did not support. Everything happens in a scratch database; it never touches
+tagforge.db.
 
     python -m tools.smoke_create
 """

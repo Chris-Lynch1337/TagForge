@@ -1,4 +1,7 @@
-"""Reusable building blocks that every screen is made from.
+"""The building blocks I assemble every screen from.
+
+Keeping these in one file is what stops five screens from each inventing their
+own idea of a card. A change here lands everywhere, which is the point.
 
     Panel      – bordered card with a title row, optional badge, action slot, body
     StatusTile – one of the three tiles across the top of a screen

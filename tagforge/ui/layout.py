@@ -1,5 +1,10 @@
-"""Page frame shared by every screen: header, nav, DB status pill, and the
+"""The frame every screen sits in: header, nav, database status pill, and the
 side-column / main-column workspace.
+
+Each page supplies only its own content. I keep the chrome here so the five
+screens cannot drift apart, and so the status pill tells the same story on all
+of them — it reads the real schema version from the API rather than printing
+something reassuring.
 
 Usage in a page module:
 

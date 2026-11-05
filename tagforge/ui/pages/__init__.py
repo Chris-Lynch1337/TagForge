@@ -1,6 +1,7 @@
 """Importing this package registers every @ui.page route.
 
-Add a new screen: create the module, then import it here.
+When I add a screen I write the module and import it here. Forgetting the
+import is the reason a new page 404s while its file plainly exists.
 """
 from tagforge.ui.pages import (  # noqa: F401
     browser,

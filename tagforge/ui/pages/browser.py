@@ -3,13 +3,14 @@
 Side:  Project Explorer, Filters
 Main:  3 status tiles, Tag Register table
 
-Every number on this page comes from the API, free-text search included: the box
-sends a search parameter to GET /api/tags and the table and all three tiles
-repaint from the one response.
+Every number on this screen comes from the API, search included: the box sends a
+search parameter to GET /api/tags, and the table and all three tiles repaint from
+that one response. I did it in a single call so the tiles can never disagree with
+the rows underneath them.
 
-Delete goes through a confirmation dialog rather than a browser confirm(), so the
-wording is the application's own and the destructive button is the one that has to
-be chosen deliberately.
+I put Delete behind my own confirmation dialog rather than a browser confirm(),
+so the wording is the application's and the destructive button is the one that
+has to be chosen on purpose.
 """
 from nicegui import ui
 
@@ -32,8 +33,12 @@ REGISTER_COLUMNS = [
 
 
 def _span(row) -> str:
-    """Engineering span as one column. An em dash means the type stores no span —
-    it does not mean zero. TF-R01 carries the same convention."""
+    """Engineering span as one column.
+
+    An em dash means the type stores no span. It does not mean zero, and on a tag
+    list that distinction matters: a BOOL with no span and a REAL scaled 0-0 are
+    very different things. TF-R01 uses the same convention.
+    """
     lo, hi = row.get('eu_min'), row.get('eu_max')
     if lo is None or hi is None:
         return DASH
@@ -173,6 +178,9 @@ def browser_page() -> None:
             refresh()
 
         def open_selected() -> None:
+            # table.selected only works because the table declares
+            # selection='single'. Without it this is always empty and Edit
+            # silently does nothing, which cost me an afternoon.
             if table.selected:
                 ui.navigate.to(f"/editor?tag_id={table.selected[0]['tag_id']}")
             else:

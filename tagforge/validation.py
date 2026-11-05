@@ -1,9 +1,15 @@
-"""The one place tag rules live.
+"""The one place I keep the tag rules.
 
-Every entry path calls validate_tag(): the NiceGUI editor, the REST API, the CSV
-import (TBD) and the stored-record audit. The rule code is the message key, so
-the wording a user sees is identical no matter which caller fired it. Nothing here
-touches SQLite — the caller supplies the lookups it already has.
+This module is the reason the project exists in the shape it does. Every entry
+path calls validate_tag(): the NiceGUI editor, the REST API, the CSV import and
+the stored-record audit. I use the rule code as the message key, so a row
+rejected on import explains itself in exactly the words the editor would have
+used. Writing the rules four times and keeping them in step is the failure I was
+designing around.
+
+Nothing here touches SQLite. The caller passes in the lookups it already holds,
+which keeps this module testable on plain dictionaries and keeps the rules from
+quietly acquiring a database dependency.
 
 Rule codes (design doc, TF-R02 enforcement map):
 
@@ -24,9 +30,10 @@ from typing import Any, Iterable, Mapping
 
 NAME_RE = re.compile(r'^[A-Z0-9_]+$')
 
-# Longest value each text column will accept. The schema itself does not limit
-# TEXT length, so LENGTH is an application-only rule — that is why it shows no
-# database constraint in the TF-R02 enforcement map.
+# Longest value I accept in each text column. SQLite does not limit TEXT length,
+# so nothing in the schema enforces this and LENGTH is mine to get right. That is
+# why it shows no database constraint in the TF-R02 enforcement map, and it is one
+# of the two rules I have to be honest about in that report.
 MAX_LEN = {
     'tag_name': 60,
     'description': 120,
@@ -38,7 +45,8 @@ MAX_LEN = {
 
 REQUIRED_FIELDS = ('tag_name', 'controller_id', 'data_type')
 
-# Shown in the editor's rule trace, in order, whether or not they fired.
+# I show every rule in the editor's trace panel in this order, fired or not, so
+# a passing record still proves which checks ran.
 RULE_ORDER = ('REQUIRED', 'NAME_PATTERN', 'DUPLICATE', 'TYPE_UNKNOWN',
               'FK_MISSING', 'SCALE_ORDER', 'ALARM_RANGE', 'LENGTH')
 
@@ -58,8 +66,12 @@ BLOCK, NOTE = 'BLOCK', 'NOTE'
 
 @dataclass(frozen=True)
 class RuleFailure:
-    """One rule firing on one field. Renders as a row in the editor's field
-    validation table and in TF-R02's rejected-row table."""
+    """One rule firing on one field.
+
+    The same object renders as a row in the editor's field validation table and
+    in TF-R02's rejected-row table, which is the point: one shape, one wording,
+    wherever the failure surfaces.
+    """
     rule: str
     field: str
     value: Any
@@ -74,7 +86,7 @@ class RuleFailure:
 
 @dataclass
 class Lookups:
-    """What the caller already knows, so validation needs no database of its own.
+    """What the caller already knows, so I do not need a database in here.
 
     data_types     type_name -> is_numeric (1/0)
     controller_ids ids that exist
@@ -98,10 +110,15 @@ def _num(value):
 
 
 def validate_tag(record: Mapping[str, Any], lookups: Lookups) -> list[RuleFailure]:
-    """Check one tag record. Returns every failure found, never raises.
+    """Check one tag record. Returns every failure found, and never raises.
 
-    The caller decides what a failure means: the editor disables Save, the API
-    returns 422, the import rejects the row, the audit lists it.
+    I return all of them rather than stopping at the first, because a user fixing
+    one field at a time and being handed the next complaint each save is a worse
+    experience than seeing the whole list at once.
+
+    What a failure means is the caller's business, not mine: the API answers 422,
+    the editor fills its validation table, the import rejects that row and keeps
+    going, the audit counts it. This function only reports.
     """
     out: list[RuleFailure] = []
     g = record.get
@@ -167,7 +184,8 @@ def validate_tag(record: Mapping[str, Any], lookups: Lookups) -> list[RuleFailur
             'SCALE_ORDER', 'raw_max', g('raw_max'),
             f'Raw max must be greater than raw min ({raw_min:g}).'))
 
-    # A numeric tag with no engineering span cannot be scaled or alarmed.
+    # A numeric tag with no engineering span cannot be scaled or alarmed, so I
+    # treat the missing span as a required field rather than letting it through.
     if is_numeric and (eu_min is None or eu_max is None):
         out.append(RuleFailure(
             'REQUIRED', 'eu_min' if eu_min is None else 'eu_max', None,
@@ -208,7 +226,12 @@ def validate_tag(record: Mapping[str, Any], lookups: Lookups) -> list[RuleFailur
 
 
 def blocking(failures: Iterable[RuleFailure]) -> list[RuleFailure]:
-    """Only the failures that stop a record being written."""
+    """Only the failures that stop a record being written.
+
+    NOTE-severity failures are worth telling the user about and not worth
+    refusing a write over — a scaling value on a BOOL tag, for instance, which is
+    pointless rather than wrong.
+    """
     return [f for f in failures if f.severity == BLOCK]
 
 

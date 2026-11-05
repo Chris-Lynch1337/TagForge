@@ -1,7 +1,9 @@
-"""TagForge visual theme: color tokens and the shared stylesheet.
+"""My visual theme: color tokens and the shared stylesheet.
 
-Every page calls apply_theme() (via layout.frame) so colors live in one place.
-Change a token here and every screen follows.
+Every page gets this through layout.frame(), so no screen sets a color of its
+own. Change a token here and all five follow. The palette is dark because the
+people I built this for read tag lists on a plant floor and in a control room,
+not at a desk under office lighting.
 """
 from nicegui import ui
 

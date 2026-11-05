@@ -1,7 +1,8 @@
 """Flask application factory and the background thread that serves it.
 
-The API binds to 127.0.0.1 only. It is a local application, not a service, and
-nothing outside this machine should be able to reach the database through it.
+I bind the API to 127.0.0.1 and nothing else. TagForge is a local application
+rather than a service, and I did not want a tag database reachable from the
+plant network because someone left a laptop on a bench.
 """
 from __future__ import annotations
 
@@ -27,8 +28,10 @@ def create_app(db_path=None) -> Flask:
 def start_background(db_path=None) -> threading.Thread:
     """Serve the API on a daemon thread so main.py can run the UI in the foreground.
 
-    Werkzeug's dev server is fine here: one local user, one process. A production
-    deployment would put this behind a real WSGI server, which is a later concern.
+    I am using Werkzeug's development server on purpose: one local user, one
+    process, no reason to carry a production server. If this ever ran for more
+    than one person it would need a real WSGI host, and that is not this project.
+    A daemon thread means closing the UI takes the API down with it.
     """
     app = create_app(db_path)
 

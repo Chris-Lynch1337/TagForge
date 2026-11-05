@@ -1,7 +1,9 @@
 """Controller Tag List (TF-R01) — design doc Figure 5.
 
-TODO: build this screen. Use browser.py as the pattern:
+Not built yet. When I come to it I follow browser.py:
   frame() → workspace() → Panels in side, tile_row() + Panels in main.
+The route is registered so the nav link exists and the gap is visible
+rather than hidden behind a missing page.
 """
 from nicegui import ui
 

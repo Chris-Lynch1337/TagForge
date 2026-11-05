@@ -1,15 +1,17 @@
-"""Load the fictional demonstration project used in the walkthrough.
+"""Loads the fictional demonstration project I use in the walkthrough.
 
-Every tag is written through services.create_tag(), so seeding exercises the same
-validation and the same write path the application uses — if a rule would reject
-a record, it is rejected here too.
+I write every tag through services.create_tag() rather than inserting rows
+directly, so seeding runs the same validation and the same write path as the
+application. If a rule would reject a record in the editor it is rejected here
+too, which means my demo data cannot quietly be data the application would
+refuse.
 
     python -m tools.seed_demo            load it
     python -m tools.seed_demo --reset    remove it and load it again
     python -m tools.seed_demo --db X     use a database other than tagforge.db
 
-The data is invented. It carries no customer names, network details or anything
-from a live system.
+The data is invented. It carries no customer names, no network details and
+nothing from any live system I work on.
 """
 import sys
 from pathlib import Path

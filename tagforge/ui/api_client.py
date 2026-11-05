@@ -1,10 +1,11 @@
 """Thin wrapper over the REST API.
 
-The UI imports this and nothing else from the back end. If a screen ever needs a
-new piece of data, it gets a new endpoint here rather than a database call — that
-separation is what makes the API the single enforcement point for the rules.
+My screens import this and nothing else from the back end. When a screen needs a
+new piece of data it gets a new function here, backed by an endpoint — never a
+database call. That is the rule that keeps the API the single enforcement point
+for validation; the moment one screen reaches past it, the rules have two doors.
 
-httpx ships with NiceGUI, so this adds no dependency.
+httpx ships with NiceGUI, so this costs no extra dependency.
 """
 from __future__ import annotations
 
@@ -16,7 +17,11 @@ TIMEOUT = 5.0
 
 
 class ApiError(Exception):
-    """The API could not be reached, or answered with something unexpected."""
+    """The API could not be reached, or answered with something unexpected.
+
+    Only transport failures raise. A 404 or a 422 is an answer my screens act on,
+    not an error, so those come back as a status code instead.
+    """
 
 
 def _get(path: str, **params):
@@ -39,8 +44,10 @@ def _body(r):
 def _write(method: str, path: str, payload: dict | None = None):
     """POST, PUT and DELETE share one shape: a status code and an optional body.
 
-    The status is returned rather than raised on, because 404 and 422 are answers
-    the screens act on, not transport failures. Only an unreachable API raises.
+    I return the status rather than raising on it. A 422 means the rule set did
+    its job and the editor has a table to fill; a 404 means someone deleted the
+    record while the form was open. Both are things to show the user, not
+    exceptions to handle.
     """
     try:
         r = httpx.request(method, f'{API_BASE}{path}', json=payload, timeout=TIMEOUT)

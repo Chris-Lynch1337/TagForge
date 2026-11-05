@@ -1,4 +1,4 @@
-"""TagForge SQLite schema — the seven tables from the design doc, Figure 1.
+"""My SQLite schema — the seven tables from Figure 1 of the design document.
 
 Run directly to create (or check) tagforge.db in the project root:
     python -m tagforge.db.sqlite
@@ -13,12 +13,16 @@ import sqlite3
 from pathlib import Path
 from .connection import get_connection, DB_PATH
 
-# Bump this when the schema changes, and add a migration step in init_schema().
+# I bump this whenever the schema changes and add a migration step in
+# init_schema(). A database carrying a higher number than this build knows
+# about is refused rather than opened hopefully.
 SCHEMA_VERSION = 1
 
 
 
-# ISO-8601 UTC, e.g. 2026-10-03T18:45:00Z — used as the default for timestamp columns.
+# ISO-8601 UTC, e.g. 2026-10-03T18:45:00Z. I store timestamps as text in this
+# format so they sort correctly as strings and read correctly in a CSV export,
+# which matters more here than storing them as numbers.
 NOW_UTC = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))"
 
 
@@ -169,7 +173,10 @@ DATA_TYPES = [
 def init_schema(conn: sqlite3.Connection) -> int:
     """Create the schema and seed lookups if needed. Returns the schema version.
 
-    The version lives in SQLite's built-in PRAGMA user_version (0 = new file).
+    I keep the version in SQLite's own PRAGMA user_version rather than a table of
+    my own, because it travels with the file and costs no query. 0 means a new
+    file. Everything in here is idempotent, so running it against an existing
+    database is safe and "just run the app" works on a fresh machine.
     """
     current = conn.execute('PRAGMA user_version').fetchone()[0]
 

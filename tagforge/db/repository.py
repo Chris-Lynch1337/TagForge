@@ -1,11 +1,16 @@
-"""The only module that reads or writes SQLite.
+"""The only module I let read or write SQLite.
 
 Everything above this layer — services, the API, the UI — works with plain dicts
-and never builds SQL. That keeps the persistence choice replaceable and makes this
-the single place to test transactions, parameter binding and constraint handling.
+and never builds SQL. I did it this way so there is exactly one file to look in
+when a query is wrong, one place where parameter binding either happens or does
+not, and no reason to go hunting for a stray string-formatted statement. It also
+means swapping SQLite for something else is a job in one file rather than a
+rewrite.
 
-Week 8 scope: reads, free-text search, and the full write path. Create, update
-and delete all go through here; nothing above this layer builds SQL.
+I broke this rule once, with three queries sitting in services.py while the
+design document claimed otherwise, and moved them here as project_id_for_controller()
+and data_type_id(). Reads, free-text search, create, update and delete all live
+here now.
 """
 from __future__ import annotations
 
@@ -23,7 +28,12 @@ def _rows(cur) -> list[dict]:
 # --------------------------------------------------------------- status
 
 def status(conn: sqlite3.Connection) -> dict:
-    """What the header pill and the maintenance diagnostics panel need."""
+    """What the header pill and the maintenance diagnostics panel need.
+
+    I report the expected schema version alongside the stored one so a database
+    built by an older copy of the application announces itself instead of failing
+    strangely later.
+    """
     counts = {}
     for table in ('Project', 'Controller', 'Tag', 'DataType',
                   'EquipmentArea', 'ImportBatch'):
@@ -81,7 +91,8 @@ def list_areas(conn, project_id: int | None = None) -> list[dict]:
 
 # --------------------------------------------------------------- tags
 
-# Joined so the browser gets display names, not ids, in one round trip.
+# I join here so the browser gets display names rather than ids, in one round
+# trip. Resolving them in the UI would mean a query per row.
 TAG_SELECT = """
     SELECT t.tag_id, t.controller_id, t.tag_name, t.description, t.address_path,
            t.eng_units, t.raw_min, t.raw_max, t.eu_min, t.eu_max,
@@ -96,14 +107,16 @@ TAG_SELECT = """
  LEFT JOIN EquipmentArea a ON a.area_id    = t.area_id"""
 
 
-# LIKE treats these as wildcards, so a user searching for "LT_100%" would match
-# far more than they asked for. They are escaped and the clause declares the
-# escape character.
+# LIKE treats these as wildcards, so an engineer searching for "LT_100%" would
+# get far more than they asked for — and tag names are full of underscores, so
+# this is the normal case rather than an edge case. I escape them and declare the
+# escape character in the clause.
 LIKE_ESCAPE = str.maketrans({'\\': '\\\\', '%': '\\%', '_': '\\_'})
 
-# The columns free-text search looks in. Name first because that is what an
-# engineer usually half-remembers; address_path included so searching "N7:40"
-# finds the tag at that register.
+# Where free-text search looks. Name first, because a half-remembered tag name is
+# what people actually search with. I included address_path because on a
+# commissioning call the register is often the only thing anyone has in front of
+# them.
 SEARCH_COLUMNS = ('t.tag_name', 't.description', 't.address_path')
 
 
@@ -119,7 +132,9 @@ def list_tags(conn, *, controller_id=None, project_id=None, area_id=None,
     """Filtered tag list. Every filter is optional and they combine with AND.
 
     search is free text: a substring match, case-insensitive for ASCII, against
-    the columns in SEARCH_COLUMNS. It is the fifth M2 acceptance criterion.
+    the columns in SEARCH_COLUMNS. It was the last of my M2 acceptance criteria
+    and it sat unwired for two weeks, which made it the schedule problem of the
+    middle of this project rather than a feature.
     """
     where, args = [], []
     if controller_id is not None:
@@ -146,7 +161,12 @@ def get_tag(conn, tag_id: int) -> dict | None:
 
 
 def tag_names_on_controller(conn, controller_id: int, exclude_tag_id=None) -> list[str]:
-    """Feeds the DUPLICATE rule. exclude_tag_id lets a record keep its own name."""
+    """Feeds the DUPLICATE rule.
+
+    exclude_tag_id is what lets a record keep its own name. Without it an edit
+    that changes nothing but the description would match the stored row and every
+    save of an existing tag would fail.
+    """
     sql = 'SELECT tag_name FROM Tag WHERE controller_id = ?'
     args: list[Any] = [controller_id]
     if exclude_tag_id is not None:
@@ -183,16 +203,19 @@ INSERT_COLUMNS = ('controller_id', 'data_type_id', 'area_id', 'tag_name',
                   'alarm_enabled', 'alarm_lo', 'alarm_hi', 'alarm_priority', 'notes')
 
 
-# updated_utc has a DEFAULT but no trigger behind it, so an UPDATE has to set it
-# explicitly or the column would keep the value it was created with.
+# updated_utc has a DEFAULT but no trigger behind it, so unless I set it on every
+# UPDATE the column quietly keeps the value it was created with. I would rather
+# write it here than add a trigger and have the behaviour live in two places.
 TOUCH_UTC = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
 
 def create_tag(conn, record: Mapping[str, Any]) -> int:
     """Insert one tag and return its id. Commits, or rolls back and re-raises.
 
-    The record arrives already validated; the database constraints behind this
-    are the backstop, not the first line of defense.
+    The record arrives already validated. I still rely on the table constraints
+    behind this, but as a backstop: if one of them fires it means my rule set and
+    my schema disagree, which is a defect rather than a user mistake, and the API
+    reports it as 409 for exactly that reason.
     """
     values = [record.get(c) for c in INSERT_COLUMNS]
     placeholders = ', '.join('?' * len(INSERT_COLUMNS))
@@ -206,9 +229,10 @@ def create_tag(conn, record: Mapping[str, Any]) -> int:
 def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> bool:
     """Overwrite one tag's editable columns. Returns False if the id does not exist.
 
-    Every column in INSERT_COLUMNS is written, so a field the caller leaves out is
-    cleared rather than kept. That matches how the editor submits: it sends the
-    whole form, and a blank box means the value was removed.
+    I write every column in INSERT_COLUMNS, so a field the caller leaves out is
+    cleared rather than kept. That matches how my editor submits — it sends the
+    whole form, and an empty box means the user emptied it. A merge would make
+    clearing a field impossible to express.
     """
     assignments = ', '.join(f'{c} = ?' for c in INSERT_COLUMNS)
     values = [record.get(c) for c in INSERT_COLUMNS] + [tag_id]
@@ -222,10 +246,11 @@ def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> bool:
 def delete_tag(conn, tag_id: int) -> bool:
     """Remove one tag. Returns False if the id does not exist.
 
-    A tag is a leaf: nothing in the schema references tag_id, so there is nothing
-    to cascade and no orphan to leave behind. A soft-delete flag was considered and
-    rejected, because every read in the application would then have to filter on it
-    and a forgotten filter would silently resurrect deleted rows.
+    A tag is a leaf: nothing in my schema references tag_id, so there is nothing
+    to cascade and no orphan left behind. I thought about a soft-delete flag and
+    decided against it. Every read in the application would have to filter on it,
+    and the first read I forgot would bring deleted tags back into a register
+    someone was about to commission from.
     """
     with conn:
         cur = conn.execute('DELETE FROM Tag WHERE tag_id = ?', (tag_id,))
@@ -259,7 +284,11 @@ def create_area(conn, project_id: int, name: str, description=None) -> int:
 
 
 def open_database(db_path=DB_PATH) -> sqlite3.Connection:
-    """Open (creating if needed), apply the schema, and hand back the connection."""
+    """Open (creating if needed), apply the schema, and hand back the connection.
+
+    Safe to call on an existing database: the schema is written to be idempotent,
+    which is what makes "just run it" work on a fresh machine.
+    """
     conn = get_connection(db_path)
     init_schema(conn)
     return conn

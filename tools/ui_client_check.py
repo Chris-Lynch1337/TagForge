@@ -1,10 +1,13 @@
-"""End-to-end check of the module the user interface actually calls.
+"""End-to-end check of the module my screens actually call.
 
-tools/smoke_create.py exercises the service layer in-process. This runs the real
-Flask API on its real port and drives it through tagforge/ui/api_client.py, which
-is the only way the NiceGUI screens reach the back end. If this passes, the Save
-button and the Delete button are talking to something that works; anything left
-is in the widgets.
+tools/smoke_create.py exercises the service layer in-process, which leaves a gap:
+it proves the rules and the database agree, not that the thing my buttons call
+works. This runs the real Flask API on its real port and drives it through
+tagforge/ui/api_client.py, the only route my NiceGUI screens have to the back
+end.
+
+If this passes, Save and Delete are talking to something that works and anything
+still broken is in the widgets. That is a much smaller place to look.
 
     python -m tools.ui_client_check
 """
@@ -19,8 +22,8 @@ from tagforge.api import API_BASE, start_background     # noqa: E402
 from tagforge.db import repository as repo              # noqa: E402
 from tagforge.ui import api_client as api               # noqa: E402
 
-# One realistic record, shaped the way the editor submits it: every field the
-# form shows, including the raw counts a 4-20 mA card would report.
+# One realistic record, shaped the way my editor submits it: every field the form
+# shows, including the raw counts a 4-20 mA analog card would actually report.
 FORM = {
     'tag_name': 'HTR_ZONE1_PV', 'description': 'Heater zone 1 process value',
     'address_path': 'N7:40', 'data_type': 'REAL', 'eng_units': 'F',

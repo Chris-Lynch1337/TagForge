@@ -1,10 +1,13 @@
 """Tag Editor — design doc Figure 3.
 
-The form loads a record from the API, re-runs the shared rule set on every change,
-and writes through the same API: POST for a new tag, PUT for one that already has
-an id. Save is never disabled on the strength of the UI's own opinion. The record
-goes to the API and the API refuses it, because the rule set is meant to have one
-enforcement point and a screen that pre-judges would quietly become a second one.
+The form loads a record from the API, re-runs the shared rule set on every
+change, and writes through that same API: POST for a new tag, PUT for one that
+already has an id.
+
+I never disable Save on the UI's own judgement. The record goes to the API and
+the API refuses it. That looks like a worse experience and is a deliberate
+trade: the moment this screen decides for itself what is valid, I have two rule
+sets to keep in step instead of one, and the second one is the one nobody tests.
 A refusal comes back as 422 and fills the field validation table.
 
 Side:  Configure Tag Register (the record)

@@ -1,14 +1,16 @@
-"""One rule set, two entry paths — the walkthrough's reusable-code demonstration.
+"""One rule set, two entry paths. This is the demonstration I would lead with.
 
-Sends the same broken tag record through the two callers that exist today:
+If someone asks what is reusable in this project, the answer is
+tagforge/validation.py, and this script is the proof rather than the claim. It
+sends one broken tag record through the two callers that exist today:
 
     1. the service layer, which is what the NiceGUI editor calls
     2. the REST API over localhost, which is what an external caller uses
 
-Both answers come from tagforge/validation.py. The rule codes and the message
-text are identical because the rule code IS the message key — no caller writes
-its own wording. The CSV import becomes the third caller and needs no
-new rules.
+Both answers come from the same module, and the script asserts they are
+identical rather than inviting you to compare them by eye. The rule code is the
+message key, so no caller writes its own wording. When I build the CSV import it
+becomes the third caller and needs no new rules.
 
 Start the application first (python main.py), then:
 

@@ -1,13 +1,15 @@
 """Business rules. Sits between the API routes and the repository.
 
-Routes do HTTP. The repository does SQL. This layer decides what a request means:
-it gathers the lookups a rule set needs, runs validation, and only then asks the
-repository to write. Nothing here builds SQL and nothing here knows about HTTP,
-so the CSV import can call the same functions the API calls.
+Routes do HTTP. The repository does SQL. This layer decides what a request
+means: it gathers the lookups the rule set needs, runs validation, and only then
+asks the repository to write. Nothing here knows about HTTP, which is what lets
+the CSV import call these same functions instead of going through my own API.
 
-The three queries this module used to run itself are now
-repo.project_id_for_controller() and repo.data_type_id(), which is what the
-design document always claimed: the repository is the only code that builds SQL.
+This module used to run three queries of its own while my design document
+claimed the repository was the only code building SQL. They are now
+repo.project_id_for_controller() and repo.data_type_id(). I would rather record
+that here than quietly fix it, because the document was wrong for three weeks
+and I did not notice until I went looking.
 """
 from __future__ import annotations
 
@@ -20,8 +22,9 @@ from tagforge.validation import Lookups, RuleFailure, blocking, trace, validate_
 class ValidationError(Exception):
     """Raised when a record breaks at least one blocking rule.
 
-    Carries the failures so the caller can render them: the API turns them into
-    a 422 body, the editor into table rows, the import into rejected rows.
+    It carries the failures rather than just a message, because every caller
+    needs to show them differently: the API turns them into a 422 body, the
+    editor into table rows, the import into rejected rows in TF-R02.
     """
 
     def __init__(self, failures: list[RuleFailure]):
@@ -34,7 +37,12 @@ class ValidationError(Exception):
 
 
 def _lookups_for(conn, controller_id, exclude_tag_id=None) -> Lookups:
-    """Collect what validate_tag() needs, scoped to the record's own project."""
+    """Collect what validate_tag() needs, scoped to the record's own project.
+
+    The scoping matters: areas belong to a project, so a tag must only be able to
+    use an area from its own. Handing validation the whole table would let a tag
+    on one site reference equipment on another and never fail a rule.
+    """
     project_id = (repo.project_id_for_controller(conn, controller_id)
                   if controller_id is not None else None)
 
@@ -49,14 +57,23 @@ def _lookups_for(conn, controller_id, exclude_tag_id=None) -> Lookups:
 
 
 def check_tag(conn, record: Mapping[str, Any], exclude_tag_id=None) -> list[RuleFailure]:
-    """Run the rules without writing anything. The editor calls this on every edit."""
+    """Run the rules without writing anything.
+
+    The editor calls this on every keystroke, which is the point: I want the user
+    to see a rule fail while they are still looking at the field, not after they
+    press Save.
+    """
     controller_id = record.get('controller_id')
     controller_id = int(controller_id) if controller_id not in (None, '') else None
     return validate_tag(record, _lookups_for(conn, controller_id, exclude_tag_id))
 
 
 def check_tag_trace(conn, record: Mapping[str, Any], exclude_tag_id=None) -> dict:
-    """Failures plus the full pass/fail list of every rule, for the editor panel."""
+    """Failures plus the full pass/fail list of every rule, for the editor panel.
+
+    Showing the rules that passed is deliberate. A clean record proving eight
+    checks ran is more convincing than an empty failure table.
+    """
     failures = check_tag(conn, record, exclude_tag_id)
     blockers = blocking(failures)
     return {
@@ -70,8 +87,9 @@ def check_tag_trace(conn, record: Mapping[str, Any], exclude_tag_id=None) -> dic
 def _storable(conn, record: Mapping[str, Any]) -> dict:
     """Turn a validated record into the column values the repository expects.
 
-    Create and update share this so the two paths cannot drift apart: the same
-    type lookup, the same empty-string-to-NULL rule, the same alarm flag.
+    I pulled this out so create and update cannot drift apart. They had already
+    started to: the same type lookup, the same empty-string-to-NULL rule and the
+    same alarm flag written twice is two chances to fix a bug in one of them.
     """
     row = dict(record)
     row['data_type_id'] = repo.data_type_id(conn, record['data_type'])
@@ -84,8 +102,9 @@ def _storable(conn, record: Mapping[str, Any]) -> dict:
 def create_tag(conn, record: Mapping[str, Any]) -> dict:
     """Validate, then write. Returns the stored tag as the browser would show it.
 
-    This is the write path the status reports refer to: a tag goes in through
-    the service layer, is committed, and can be read back.
+    I return the stored record rather than just an id so the caller sees what the
+    database actually holds, defaults and timestamps included, instead of
+    assuming its own submission went in unchanged.
     """
     failures = check_tag(conn, record)
     if blocking(failures):
@@ -98,10 +117,14 @@ def create_tag(conn, record: Mapping[str, Any]) -> dict:
 def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> dict | None:
     """Validate against the stored record, then overwrite it.
 
-    exclude_tag_id is what makes an edit that does not rename the tag legal: without
-    it the DUPLICATE rule would match the record against its own stored name and
-    every save would fail. Returns None if the id does not exist, so the caller can
-    tell "no such tag" from "rejected by the rules".
+    exclude_tag_id is what makes an ordinary edit legal. Without it the DUPLICATE
+    rule matches the record against its own stored name and every save of an
+    existing tag fails — which is the kind of bug that only shows up once the
+    editor can actually write, so I covered it in the smoke harness.
+
+    Returns None when the id does not exist, so the caller can tell "no such tag"
+    from "the rules refused it". Those are a 404 and a 422 and they should not
+    look alike.
     """
     if repo.get_tag(conn, tag_id) is None:
         return None
@@ -118,8 +141,8 @@ def update_tag(conn, tag_id: int, record: Mapping[str, Any]) -> dict | None:
 def delete_tag(conn, tag_id: int) -> bool:
     """Remove one tag. Returns False if the id does not exist.
 
-    No validation runs on the way out: the rules describe what a stored record must
-    look like, and a record that is going away has nothing left to satisfy.
+    I run no validation on the way out. The rules describe what a stored record
+    has to look like, and a record that is leaving has nothing left to satisfy.
     """
     return repo.delete_tag(conn, tag_id)
 
@@ -127,8 +150,9 @@ def delete_tag(conn, tag_id: int) -> bool:
 def browse(conn, **filters) -> dict:
     """Everything the Tag Browser needs for one render: rows plus the tile counts.
 
-    filters are passed straight to the repository, free-text search included, so
-    the three tiles and the table always describe the same query.
+    One call, one set of filters, so the three tiles and the table can never
+    disagree about what is on screen. Fetching the counts separately is how a
+    table showing twelve rows ends up under a tile claiming nine.
     """
     rows = repo.list_tags(conn, **filters)
 
@@ -146,8 +170,11 @@ def browse(conn, **filters) -> dict:
 def audit_count(conn, project_id=None) -> int:
     """How many stored tags would fail validation today.
 
-    Records can go bad without being edited — an area is renamed, a rule is
-    tightened. The browser's third tile reports this.
+    This is the check I most wanted in the application. Records go bad without
+    anyone touching them: an area gets deleted, a rule gets tightened, a type is
+    retired. On a real project that rot is invisible until an import or a
+    commissioning run trips over it, so the browser's third tile asks the
+    question continuously instead.
     """
     bad = 0
     for row in repo.list_tags(conn, project_id=project_id):
